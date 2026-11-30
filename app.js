@@ -324,14 +324,13 @@
   }
   function buatGambarStruk(trx, cb) {
     var t = D.toko || {};
-    var W = 640, pad = 36, cw = W - pad * 2;
+    var logoSrc = t.logo || KONFIG.logo;
+    var W = 480, pad = 22, cw = W - pad * 2;
     var c = document.createElement('canvas');
     var ctx = c.getContext('2d');
-    var fontJudul = '700 26px system-ui, -apple-system, sans-serif';
-    var fontBesar = '700 22px system-ui, -apple-system, sans-serif';
-    var fontTebal = '700 18px system-ui, -apple-system, sans-serif';
-    var fontBiasa = '400 18px system-ui, -apple-system, sans-serif';
-    var fontKecil = '400 16px system-ui, -apple-system, sans-serif';
+    var fontJudul = '700 23px "Courier New", Courier, monospace';
+    var fontTebal = '700 19px "Courier New", Courier, monospace';
+    var fontBiasa = '400 19px "Courier New", Courier, monospace';
 
     function bungkusTeks(teks, maksL, font) {
       ctx.font = font;
@@ -345,90 +344,107 @@
       return baris.length ? baris : [''];
     }
 
-    var blok = [];
-    function tambahTengah(teks, font, warna, lh) {
-      bungkusTeks(teks, cw, font).forEach(function (b) {
-        blok.push({ jenis: 'tengah', teks: b, font: font, warna: warna || '#111827', lh: lh || 26 });
-      });
-    }
-    function tambahBaris(kiri, kanan, font, warna) {
-      blok.push({ jenis: 'baris', kiri: kiri, kanan: kanan, font: font || fontBiasa, warna: warna || '#111827', lh: 26 });
-    }
-    function tambahKiri(teks, font, warna) {
-      bungkusTeks(teks, cw, font || fontBiasa).forEach(function (b) {
-        blok.push({ jenis: 'kiri', teks: b, font: font || fontBiasa, warna: warna || '#111827', lh: 24 });
-      });
-    }
-    function tambahGaris() { blok.push({ jenis: 'garis', lh: 20 }); }
-    function tambahSpasi(h) { blok.push({ jenis: 'spasi', lh: h }); }
-
-    tambahTengah(t.nama || 'Kasir Fotocopy', fontJudul, '#111827', 34);
-    if (t.alamat) tambahTengah(t.alamat, fontKecil, '#4b5563', 22);
-    if (t.telp) tambahTengah(t.telp, fontKecil, '#4b5563', 22);
-    tambahGaris();
-    tambahBaris('No. Transaksi', trx.id, fontKecil, '#374151');
-    tambahBaris('Waktu', fmtWaktu(trx.waktu), fontKecil, '#374151');
-    tambahBaris('Kasir', trx.kasir || '-', fontKecil, '#374151');
-    if (trx.pelanggan) tambahBaris('Pelanggan', trx.pelanggan, fontKecil, '#374151');
-    tambahGaris();
-    trx.items.forEach(function (i) {
-      tambahKiri(i.nama + (i.varian ? ' (' + i.varian + ')' : ''), fontTebal, '#111827');
-      tambahBaris(i.qty + ' x ' + rp(i.harga), rp(i.qty * i.harga), fontBiasa, '#374151');
-      tambahSpasi(4);
-    });
-    var l = hitungLembar(trx.items);
-    if (l.bw || l.warna) {
-      tambahGaris();
-      if (l.bw) tambahBaris('Lembar hitam-putih', String(l.bw), fontKecil, '#4b5563');
-      if (l.warna) tambahBaris('Lembar warna', String(l.warna), fontKecil, '#4b5563');
-    }
-    tambahGaris();
-    tambahBaris('Subtotal', rp(trx.subtotal), fontBiasa, '#374151');
-    if (trx.diskon) tambahBaris('Diskon', '-' + rp(trx.diskon), fontBiasa, '#374151');
-    tambahSpasi(4);
-    tambahBaris('TOTAL', rp(trx.total), fontBesar, '#111827');
-    tambahSpasi(4);
-    tambahBaris(trx.sisa > 0 ? 'DP (' + trx.metode.toUpperCase() + ')' : trx.metode.toUpperCase(), rp(trx.bayar), fontBiasa, '#374151');
-    if (trx.bayarCampuran) tambahBaris('• Tunai / Non-tunai', rp(trx.bayarCampuran.tunai) + ' / ' + rp(trx.bayarCampuran.nonTunai), fontKecil, '#4b5563');
-    if (trx.sisa > 0) tambahBaris('SISA TAGIHAN', rp(trx.sisa), fontTebal, '#b91c1c');
-    else if (trx.metode === 'tunai') tambahBaris('Kembali', rp(trx.kembali), fontBiasa, '#374151');
-    tambahGaris();
-    tambahTengah(t.footer || 'Terima kasih!', fontKecil, '#4b5563', 24);
-
-    var totalH = pad * 2;
-    blok.forEach(function (b) { totalH += b.lh; });
-    c.width = W; c.height = totalH;
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, W, totalH);
-    ctx.textBaseline = 'top';
-
-    var y = pad;
-    blok.forEach(function (b) {
-      if (b.jenis === 'garis') {
-        ctx.save();
-        ctx.strokeStyle = '#d1d5db';
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([6, 5]);
-        ctx.beginPath();
-        ctx.moveTo(pad, y + 9);
-        ctx.lineTo(W - pad, y + 9);
-        ctx.stroke();
-        ctx.restore();
-      } else if (b.jenis === 'tengah') {
-        ctx.font = b.font; ctx.fillStyle = b.warna; ctx.textAlign = 'center';
-        ctx.fillText(b.teks, W / 2, y);
-      } else if (b.jenis === 'kiri') {
-        ctx.font = b.font; ctx.fillStyle = b.warna; ctx.textAlign = 'left';
-        ctx.fillText(b.teks, pad, y);
-      } else if (b.jenis === 'baris') {
-        ctx.font = b.font; ctx.fillStyle = b.warna;
-        ctx.textAlign = 'left'; ctx.fillText(b.kiri, pad, y);
-        ctx.textAlign = 'right'; ctx.fillText(b.kanan, W - pad, y);
+    function renderDenganLogo(logoImg) {
+      var blok = [];
+      function tambahTengah(teks, font, lh) {
+        bungkusTeks(teks, cw, font).forEach(function (b) {
+          blok.push({ jenis: 'tengah', teks: b, font: font, lh: lh || 26 });
+        });
       }
-      y += b.lh;
-    });
+      function tambahBaris(kiri, kanan, font) {
+        blok.push({ jenis: 'baris', kiri: kiri, kanan: kanan, font: font || fontBiasa, lh: 26 });
+      }
+      function tambahKiri(teks, font) {
+        bungkusTeks(teks, cw, font || fontBiasa).forEach(function (b) {
+          blok.push({ jenis: 'kiri', teks: b, font: font || fontBiasa, lh: 26 });
+        });
+      }
+      function tambahGaris() { blok.push({ jenis: 'garis', lh: 14 }); }
 
-    c.toBlob(function (blob) { cb(blob, 'struk-' + trx.id + '.png'); }, 'image/png');
+      var logoW = 0, logoH = 0;
+      if (logoImg && logoImg.width > 0 && logoImg.height > 0) {
+        logoW = Math.round(W * 0.38);
+        logoH = Math.round(logoW * (logoImg.height / logoImg.width));
+        blok.push({ jenis: 'logo', w: logoW, h: logoH, lh: logoH + 14 });
+      }
+
+      tambahTengah(t.nama || 'Kasir Fotocopy', fontJudul, 28);
+      if (t.alamat) tambahTengah(t.alamat, fontBiasa, 26);
+      if (t.telp) tambahTengah(t.telp, fontBiasa, 26);
+      tambahGaris();
+      tambahKiri(trx.id, fontBiasa);
+      tambahKiri(fmtWaktu(trx.waktu), fontBiasa);
+      tambahKiri('Kasir: ' + (trx.kasir || '-'), fontBiasa);
+      if (trx.pelanggan) tambahKiri('Pelanggan: ' + trx.pelanggan, fontBiasa);
+      tambahGaris();
+      trx.items.forEach(function (i) {
+        tambahKiri(i.nama + (i.varian ? ' (' + i.varian + ')' : ''), fontBiasa);
+        tambahBaris(i.qty + ' x ' + rp(i.harga), rp(i.qty * i.harga), fontBiasa);
+      });
+      var l = hitungLembar(trx.items);
+      if (l.bw || l.warna) {
+        tambahGaris();
+        tambahBaris('Lembar hitam-putih', String(l.bw), fontBiasa);
+        tambahBaris('Lembar warna', String(l.warna), fontBiasa);
+      }
+      tambahGaris();
+      tambahBaris('Subtotal', rp(trx.subtotal), fontBiasa);
+      if (trx.diskon) tambahBaris('Diskon', '-' + rp(trx.diskon), fontBiasa);
+      tambahBaris('TOTAL', rp(trx.total), fontTebal);
+      tambahBaris(trx.sisa > 0 ? 'DP (' + trx.metode.toUpperCase() + ')' : trx.metode.toUpperCase(), rp(trx.bayar), fontBiasa);
+      if (trx.bayarCampuran) tambahBaris('• Tunai / Non-tunai', rp(trx.bayarCampuran.tunai) + ' / ' + rp(trx.bayarCampuran.nonTunai), fontBiasa);
+      if (trx.sisa > 0) tambahBaris('SISA TAGIHAN', rp(trx.sisa), fontTebal);
+      else if (trx.metode === 'tunai') tambahBaris('Kembali', rp(trx.kembali), fontBiasa);
+      tambahGaris();
+      if (t.footer) tambahTengah(t.footer, fontBiasa, 26);
+
+      var totalH = pad * 2;
+      blok.forEach(function (b) { totalH += b.lh; });
+      c.width = W; c.height = totalH;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, W, totalH);
+      ctx.textBaseline = 'top';
+
+      var y = pad;
+      blok.forEach(function (b) {
+        if (b.jenis === 'logo') {
+          ctx.drawImage(logoImg, (W - b.w) / 2, y, b.w, b.h);
+        } else if (b.jenis === 'garis') {
+          ctx.save();
+          ctx.strokeStyle = '#000000';
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          ctx.moveTo(pad, y + 7);
+          ctx.lineTo(W - pad, y + 7);
+          ctx.stroke();
+          ctx.restore();
+        } else if (b.jenis === 'tengah') {
+          ctx.font = b.font; ctx.fillStyle = '#000000'; ctx.textAlign = 'center';
+          ctx.fillText(b.teks, W / 2, y);
+        } else if (b.jenis === 'kiri') {
+          ctx.font = b.font; ctx.fillStyle = '#000000'; ctx.textAlign = 'left';
+          ctx.fillText(b.teks, pad, y);
+        } else if (b.jenis === 'baris') {
+          ctx.font = b.font; ctx.fillStyle = '#000000';
+          ctx.textAlign = 'left'; ctx.fillText(b.kiri, pad, y);
+          ctx.textAlign = 'right'; ctx.fillText(b.kanan, W - pad, y);
+        }
+        y += b.lh;
+      });
+
+      c.toBlob(function (blob) { cb(blob, 'struk-' + trx.id + '.png'); }, 'image/png');
+    }
+
+    if (!logoSrc) return renderDenganLogo(null);
+    var img = new Image();
+    var selesai = false;
+    function lanjut(im) { if (selesai) return; selesai = true; renderDenganLogo(im); }
+    img.onload = function () { lanjut(img); };
+    img.onerror = function () { lanjut(null); };
+    if (/^https?:/i.test(logoSrc)) img.crossOrigin = 'anonymous';
+    img.src = logoSrc;
+    setTimeout(function () { lanjut(null); }, 1500);
   }
   function simpanGambarStruk(trx) {
     buatGambarStruk(trx, function (blob, namaFile) {
