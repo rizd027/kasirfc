@@ -288,47 +288,141 @@
     for (var r = 0; r < N; r++) for (var c = 0; c < N; c++) if (M[r][c]) rects += '<rect x="' + (c + 2) + '" y="' + (r + 2) + '" width="1" height="1"/>';
     return '<svg viewBox="0 0 ' + (N + 4) + ' ' + (N + 4) + '" shape-rendering="crispEdges" role="img" aria-label="QRIS Dinamis"><rect width="100%" height="100%" fill="#fff"/><g fill="#111">' + rects + '</g></svg>';
   }
-  var btChar = null;
-  function cetakBluetooth(trx) {
-    if (!navigator.bluetooth) return toast('Web Bluetooth tidak didukung di mode/browser ini');
-    var br = function (a, b) {
-      var sp = Math.max(1, 32 - a.length - b.length);
-      return a + new Array(sp + 1).join(' ') + b + '\n';
-    };
-    var txt = '\x1B@\x1Ba\x01' + D.toko.nama + '\n' + (D.toko.alamat ? D.toko.alamat + '\n' : '') + (D.toko.telp ? D.toko.telp + '\n' : '') +
-      '\x1Ba\x00--------------------------------\n' + trx.id + '\n' + fmtWaktu(trx.waktu) + '\nKasir: ' + trx.kasir + '\n' +
-      (trx.pelanggan ? 'Pelanggan: ' + trx.pelanggan + '\n' : '') + '--------------------------------\n';
-    trx.items.forEach(function (i) { txt += i.nama + (i.varian ? ' (' + i.varian + ')' : '') + '\n' + br(i.qty + ' x ' + rp(i.harga), rp(i.qty * i.harga)); });
-    txt += '--------------------------------\n' + br('Subtotal', rp(trx.subtotal));
-    if (trx.diskon) txt += br('Diskon', '-' + rp(trx.diskon));
-    txt += br('TOTAL', rp(trx.total)) + br(trx.metode.toUpperCase(), rp(trx.bayar));
-    if (trx.sisa > 0) txt += br('SISA TAGIHAN', rp(trx.sisa));
-    else if (trx.metode === 'tunai') txt += br('Kembali', rp(trx.kembali));
-    txt += '--------------------------------\n\x1Ba\x01' + (D.toko.footer || 'Terima kasih!') + '\n\n\n\x1DV\x00';
-    var bytes = new TextEncoder().encode(txt);
-    function kirim(ch) {
-      var p = Promise.resolve();
-      for (var i = 0; i < bytes.length; i += 20) (function (sl) { p = p.then(function () { return ch.writeValue(sl); }); })(bytes.slice(i, i + 20));
-      p.then(function () { toast('Terkirim ke printer Bluetooth'); }).catch(function () { btChar = null; toast('Gagal kirim ke printer'); });
+  function bagikanGambar(trx) {
+    var t = D.toko || {};
+    var W = 640, pad = 36, cw = W - pad * 2;
+    var c = document.createElement('canvas');
+    var ctx = c.getContext('2d');
+    var fontJudul = '700 26px system-ui, -apple-system, sans-serif';
+    var fontBesar = '700 22px system-ui, -apple-system, sans-serif';
+    var fontTebal = '700 18px system-ui, -apple-system, sans-serif';
+    var fontBiasa = '400 18px system-ui, -apple-system, sans-serif';
+    var fontKecil = '400 16px system-ui, -apple-system, sans-serif';
+
+    function bungkusTeks(teks, maksL, font) {
+      ctx.font = font;
+      var kata = String(teks || '').split(/\s+/), baris = [], skrg = '';
+      kata.forEach(function (k) {
+        var uji = skrg ? skrg + ' ' + k : k;
+        if (ctx.measureText(uji).width > maksL && skrg) { baris.push(skrg); skrg = k; }
+        else skrg = uji;
+      });
+      if (skrg) baris.push(skrg);
+      return baris.length ? baris : [''];
     }
-    if (btChar && btChar.service && btChar.service.device && btChar.service.device.gatt.connected) return kirim(btChar);
-    var uuids = ['000018f0-0000-1000-8000-00805f9b34fb', 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', '49535343-fe7d-4ae5-8fa9-9fafd205e455'];
-    navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: uuids })
-      .then(function (dev) { return dev.gatt.connect(); })
-      .then(function (srv) { return srv.getPrimaryServices(); })
-      .then(function (svcs) {
-        var found = null;
-        return svcs.reduce(function (pr, s) {
-          return pr.then(function () {
-            if (found) return;
-            return s.getCharacteristics().then(function (chs) {
-              chs.forEach(function (c) { if (!found && (c.properties.write || c.properties.writeWithoutResponse)) found = c; });
-            }).catch(function () {});
-          });
-        }, Promise.resolve()).then(function () { return found; });
-      })
-      .then(function (ch) { if (!ch) throw 0; btChar = ch; kirim(ch); })
-      .catch(function () { toast('Printer Bluetooth tidak terhubung'); });
+
+    var blok = [];
+    function tambahTengah(teks, font, warna, lh) {
+      bungkusTeks(teks, cw, font).forEach(function (b) {
+        blok.push({ jenis: 'tengah', teks: b, font: font, warna: warna || '#111827', lh: lh || 26 });
+      });
+    }
+    function tambahBaris(kiri, kanan, font, warna) {
+      blok.push({ jenis: 'baris', kiri: kiri, kanan: kanan, font: font || fontBiasa, warna: warna || '#111827', lh: 26 });
+    }
+    function tambahKiri(teks, font, warna) {
+      bungkusTeks(teks, cw, font || fontBiasa).forEach(function (b) {
+        blok.push({ jenis: 'kiri', teks: b, font: font || fontBiasa, warna: warna || '#111827', lh: 24 });
+      });
+    }
+    function tambahGaris() { blok.push({ jenis: 'garis', lh: 20 }); }
+    function tambahSpasi(h) { blok.push({ jenis: 'spasi', lh: h }); }
+
+    tambahTengah(t.nama || 'Kasir Fotocopy', fontJudul, '#111827', 34);
+    if (t.alamat) tambahTengah(t.alamat, fontKecil, '#4b5563', 22);
+    if (t.telp) tambahTengah(t.telp, fontKecil, '#4b5563', 22);
+    tambahGaris();
+    tambahBaris('No. Transaksi', trx.id, fontKecil, '#374151');
+    tambahBaris('Waktu', fmtWaktu(trx.waktu), fontKecil, '#374151');
+    tambahBaris('Kasir', trx.kasir || '-', fontKecil, '#374151');
+    if (trx.pelanggan) tambahBaris('Pelanggan', trx.pelanggan, fontKecil, '#374151');
+    tambahGaris();
+    trx.items.forEach(function (i) {
+      tambahKiri(i.nama + (i.varian ? ' (' + i.varian + ')' : ''), fontTebal, '#111827');
+      tambahBaris(i.qty + ' x ' + rp(i.harga), rp(i.qty * i.harga), fontBiasa, '#374151');
+      tambahSpasi(4);
+    });
+    var l = hitungLembar(trx.items);
+    if (l.bw || l.warna) {
+      tambahGaris();
+      if (l.bw) tambahBaris('Lembar hitam-putih', String(l.bw), fontKecil, '#4b5563');
+      if (l.warna) tambahBaris('Lembar warna', String(l.warna), fontKecil, '#4b5563');
+    }
+    tambahGaris();
+    tambahBaris('Subtotal', rp(trx.subtotal), fontBiasa, '#374151');
+    if (trx.diskon) tambahBaris('Diskon', '-' + rp(trx.diskon), fontBiasa, '#374151');
+    tambahSpasi(4);
+    tambahBaris('TOTAL', rp(trx.total), fontBesar, '#111827');
+    tambahSpasi(4);
+    tambahBaris(trx.sisa > 0 ? 'DP (' + trx.metode.toUpperCase() + ')' : trx.metode.toUpperCase(), rp(trx.bayar), fontBiasa, '#374151');
+    if (trx.bayarCampuran) tambahBaris('• Tunai / Non-tunai', rp(trx.bayarCampuran.tunai) + ' / ' + rp(trx.bayarCampuran.nonTunai), fontKecil, '#4b5563');
+    if (trx.sisa > 0) tambahBaris('SISA TAGIHAN', rp(trx.sisa), fontTebal, '#b91c1c');
+    else if (trx.metode === 'tunai') tambahBaris('Kembali', rp(trx.kembali), fontBiasa, '#374151');
+    tambahGaris();
+    tambahTengah(t.footer || 'Terima kasih!', fontKecil, '#4b5563', 24);
+
+    var totalH = pad * 2;
+    blok.forEach(function (b) { totalH += b.lh; });
+    c.width = W; c.height = totalH;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, W, totalH);
+    ctx.textBaseline = 'top';
+
+    var y = pad;
+    blok.forEach(function (b) {
+      if (b.jenis === 'garis') {
+        ctx.save();
+        ctx.strokeStyle = '#d1d5db';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.moveTo(pad, y + 9);
+        ctx.lineTo(W - pad, y + 9);
+        ctx.stroke();
+        ctx.restore();
+      } else if (b.jenis === 'tengah') {
+        ctx.font = b.font; ctx.fillStyle = b.warna; ctx.textAlign = 'center';
+        ctx.fillText(b.teks, W / 2, y);
+      } else if (b.jenis === 'kiri') {
+        ctx.font = b.font; ctx.fillStyle = b.warna; ctx.textAlign = 'left';
+        ctx.fillText(b.teks, pad, y);
+      } else if (b.jenis === 'baris') {
+        ctx.font = b.font; ctx.fillStyle = b.warna;
+        ctx.textAlign = 'left'; ctx.fillText(b.kiri, pad, y);
+        ctx.textAlign = 'right'; ctx.fillText(b.kanan, W - pad, y);
+      }
+      y += b.lh;
+    });
+
+    var namaFile = 'struk-' + trx.id + '.png';
+    function unduhGambar(blob) {
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = namaFile;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+      toast('Gambar struk diunduh');
+    }
+
+    c.toBlob(function (blob) {
+      if (!blob) return toast('Gagal membuat gambar struk');
+      var file = typeof File === 'function' ? new File([blob], namaFile, { type: 'image/png' }) : null;
+      if (file && navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+        navigator.share({
+          title: 'Struk ' + trx.id,
+          text: (t.nama || 'Struk') + ' - ' + trx.id + ' (' + rp(trx.total) + ')',
+          files: [file]
+        }).then(function () {
+          toast('Gambar struk dibagikan');
+        }).catch(function (err) {
+          if (err && err.name === 'AbortError') return;
+          unduhGambar(blob);
+        });
+      } else {
+        unduhGambar(blob);
+      }
+    }, 'image/png');
   }
 
   // ---------- Tema (customizer, lihat tema.css & tema.js) ----------
@@ -1256,9 +1350,9 @@
     dialog('<div class="sukses"><svg class="centang" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-16"/></svg><h3>' + (sisa > 0 ? 'DP / Order dicatat' : 'Transaksi berhasil') + '</h3><div class="total-besar"><small>' + lblM + (sisa > 0 ? ' · DP ' + rp(trx.dp) : '') + '</small>' + rp(trx.total) + '</div></div>' +
       (sisa > 0 ? '<div class="kembali kurang"><span>Sisa tagihan</span><b>' + rp(sisa) + '</b></div>' : (metode === 'tunai' ? '<div class="kembali"><span>Kembalian</span><span>' + rp(trx.kembali) + '</span></div>' : '')) +
       '<p class="redup kecil" style="text-align:center;margin:0">' + trx.id + (trx.pelanggan ? ' · ' + esc(trx.pelanggan) : '') + '</p>' +
-      '<div class="dlg-aksi" style="flex-wrap:wrap"><button class="tombol" type="button" id="btnWA">Kirim WA</button><button class="tombol" type="button" id="btnCetakBT">Bluetooth</button><button class="tombol" type="button" id="btnCetakA5">Nota A5</button><button class="tombol" type="button" id="btnCetak">Cetak struk</button><button class="tombol utama" value="ok">Transaksi baru</button></div>', function (f) {
+      '<div class="dlg-aksi" style="flex-wrap:wrap"><button class="tombol" type="button" id="btnWA">Kirim WA</button><button class="tombol" type="button" id="btnSharePic">Share Pictures</button><button class="tombol" type="button" id="btnCetakA5">Nota A5</button><button class="tombol" type="button" id="btnCetak">Cetak struk</button><button class="tombol utama" value="ok">Transaksi baru</button></div>', function (f) {
         $('#btnWA', f).onclick = function () { kirimWA(trx); };
-        $('#btnCetakBT', f).onclick = function () { cetakBluetooth(trx); };
+        $('#btnSharePic', f).onclick = function () { bagikanGambar(trx); };
         $('#btnCetakA5', f).onclick = function () { cetak(trx, 'a5'); };
         $('#btnCetak', f).onclick = function () { cetak(trx); };
       });
@@ -1578,7 +1672,7 @@
       '</div><div class="dlg-aksi" style="flex-wrap:wrap">' +
       (isAdmin() ? '<button class="tombol bahaya" type="button" id="dtHapus" style="margin-right:auto">Batalkan</button>' : '') +
       ((x.status && x.status !== 'selesai') ? '<button class="tombol" type="button" id="dtStatus">Naikkan status</button>' : '') +
-      '<button class="tombol" type="button" id="dtWA">Kirim WA</button><button class="tombol" type="button" id="dtBT">Bluetooth</button><button class="tombol" type="button" id="dtUlangi">Ulangi</button><button class="tombol" type="button" id="dtA5">Nota A5</button><button class="tombol utama" type="button" id="dtCetak">Cetak struk</button></div>', function (f) {
+      '<button class="tombol" type="button" id="dtWA">Kirim WA</button><button class="tombol" type="button" id="dtSharePic">Share Pictures</button><button class="tombol" type="button" id="dtUlangi">Ulangi</button><button class="tombol" type="button" id="dtA5">Nota A5</button><button class="tombol utama" type="button" id="dtCetak">Cetak struk</button></div>', function (f) {
         if ($('#dtHapus', f)) $('#dtHapus', f).onclick = function () {
           dialogKonfirm('Batalkan transaksi', 'Batalkan transaksi ' + x.id + '? Stok produk akan dikembalikan.', 'Ya, batalkan', true, function () {
             hapusDaftarTrx([x.id]); toast('Transaksi dibatalkan');
@@ -1591,7 +1685,7 @@
           x.status = nx; simpan(); tutupDialog(); renderRiwayat(); toast('Status: ' + nx);
         };
         $('#dtWA', f).onclick = function () { kirimWA(x); };
-        $('#dtBT', f).onclick = function () { cetakBluetooth(x); };
+        $('#dtSharePic', f).onclick = function () { bagikanGambar(x); };
         $('#dtUlangi', f).onclick = function () { tutupDialog(); ulangiTrx(x); };
         $('#dtA5', f).onclick = function () { cetak(x, 'a5'); };
         $('#dtCetak', f).onclick = function () { cetak(x); };
