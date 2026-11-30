@@ -189,17 +189,43 @@
     }
     return base + (crc & 0xFFFF).toString(16).toUpperCase().padStart(4, '0');
   }
-  function kirimWA(trx) {
-    var no = String(trx.telp || '').replace(/\D/g, '');
-    if (no.startsWith('0')) no = '62' + no.slice(1);
+  function teksWA(trx) {
     var baris = ['*' + D.toko.nama + '*', 'No: ' + trx.id, 'Tgl: ' + fmtWaktu(trx.waktu), ''];
     trx.items.forEach(function (i) { baris.push('• ' + i.nama + (i.varian ? ' (' + i.varian + ')' : '') + ' ×' + i.qty + ' = ' + rp(i.qty * i.harga)); });
     baris.push('', '*Total: ' + rp(trx.total) + '*');
     if (trx.sisa > 0) baris.push('DP: ' + rp(trx.dp || 0), '*Sisa Tagihan: ' + rp(trx.sisa) + '*');
     if (trx.status === 'siap') baris.push('', 'Pesanan Anda sudah *SIAP DIAMBIL*. Terima kasih!');
     else baris.push('', D.toko.footer || 'Terima kasih!');
-    var url = 'https://wa.me/' + (no || '') + '?text=' + encodeURIComponent(baris.join('\n'));
-    window.open(url, '_blank', 'noopener');
+    return baris.join('\n');
+  }
+  function bukaWaLink(trx, pesan) {
+    var no = String(trx.telp || '').replace(/\D/g, '');
+    if (no.startsWith('0')) no = '62' + no.slice(1);
+    window.open('https://wa.me/' + (no || '') + '?text=' + encodeURIComponent(pesan), '_blank', 'noopener');
+  }
+  function kirimWA(trx) {
+    var pesan = teksWA(trx);
+    buatGambarStruk(trx, function (blob, namaFile) {
+      var file = (blob && typeof File === 'function') ? new File([blob], namaFile, { type: 'image/png' }) : null;
+      if (file && navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+        navigator.share({
+          title: 'Struk ' + trx.id,
+          text: pesan,
+          files: [file]
+        }).then(function () {
+          toast('Struk & teks dibagikan');
+        }).catch(function (err) {
+          if (err && err.name === 'AbortError') return;
+          unduhBlobGambar(blob, namaFile);
+          bukaWaLink(trx, pesan);
+          toast('Gambar diunduh & WA dibuka');
+        });
+      } else {
+        if (blob) unduhBlobGambar(blob, namaFile);
+        bukaWaLink(trx, pesan);
+        toast(blob ? 'Gambar struk diunduh & WA dibuka' : 'WA dibuka');
+      }
+    });
   }
   // Generator QR Code SVG offline murni JS (Byte mode, EC-L, V1..V12)
   function qrSvg(teks) {
@@ -288,7 +314,15 @@
     for (var r = 0; r < N; r++) for (var c = 0; c < N; c++) if (M[r][c]) rects += '<rect x="' + (c + 2) + '" y="' + (r + 2) + '" width="1" height="1"/>';
     return '<svg viewBox="0 0 ' + (N + 4) + ' ' + (N + 4) + '" shape-rendering="crispEdges" role="img" aria-label="QRIS Dinamis"><rect width="100%" height="100%" fill="#fff"/><g fill="#111">' + rects + '</g></svg>';
   }
-  function bagikanGambar(trx) {
+  function unduhBlobGambar(blob, namaFile) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = namaFile;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+  function buatGambarStruk(trx, cb) {
     var t = D.toko || {};
     var W = 640, pad = 36, cw = W - pad * 2;
     var c = document.createElement('canvas');
@@ -394,35 +428,14 @@
       y += b.lh;
     });
 
-    var namaFile = 'struk-' + trx.id + '.png';
-    function unduhGambar(blob) {
-      var a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = namaFile;
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
-      toast('Gambar struk diunduh');
-    }
-
-    c.toBlob(function (blob) {
+    c.toBlob(function (blob) { cb(blob, 'struk-' + trx.id + '.png'); }, 'image/png');
+  }
+  function simpanGambarStruk(trx) {
+    buatGambarStruk(trx, function (blob, namaFile) {
       if (!blob) return toast('Gagal membuat gambar struk');
-      var file = typeof File === 'function' ? new File([blob], namaFile, { type: 'image/png' }) : null;
-      if (file && navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
-        navigator.share({
-          title: 'Struk ' + trx.id,
-          text: (t.nama || 'Struk') + ' - ' + trx.id + ' (' + rp(trx.total) + ')',
-          files: [file]
-        }).then(function () {
-          toast('Gambar struk dibagikan');
-        }).catch(function (err) {
-          if (err && err.name === 'AbortError') return;
-          unduhGambar(blob);
-        });
-      } else {
-        unduhGambar(blob);
-      }
-    }, 'image/png');
+      unduhBlobGambar(blob, namaFile);
+      toast('Struk disimpan sebagai gambar');
+    });
   }
 
   // ---------- Tema (customizer, lihat tema.css & tema.js) ----------
@@ -1350,9 +1363,9 @@
     dialog('<div class="sukses"><svg class="centang" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-16"/></svg><h3>' + (sisa > 0 ? 'DP / Order dicatat' : 'Transaksi berhasil') + '</h3><div class="total-besar"><small>' + lblM + (sisa > 0 ? ' · DP ' + rp(trx.dp) : '') + '</small>' + rp(trx.total) + '</div></div>' +
       (sisa > 0 ? '<div class="kembali kurang"><span>Sisa tagihan</span><b>' + rp(sisa) + '</b></div>' : (metode === 'tunai' ? '<div class="kembali"><span>Kembalian</span><span>' + rp(trx.kembali) + '</span></div>' : '')) +
       '<p class="redup kecil" style="text-align:center;margin:0">' + trx.id + (trx.pelanggan ? ' · ' + esc(trx.pelanggan) : '') + '</p>' +
-      '<div class="dlg-aksi" style="flex-wrap:wrap"><button class="tombol" type="button" id="btnWA">Kirim WA</button><button class="tombol" type="button" id="btnSharePic">Share Pictures</button><button class="tombol" type="button" id="btnCetakA5">Nota A5</button><button class="tombol" type="button" id="btnCetak">Cetak struk</button><button class="tombol utama" value="ok">Transaksi baru</button></div>', function (f) {
+      '<div class="dlg-aksi" style="flex-wrap:wrap"><button class="tombol" type="button" id="btnWA">Kirim WA</button><button class="tombol" type="button" id="btnSaveStruk">Save Struk</button><button class="tombol" type="button" id="btnCetakA5">Nota A5</button><button class="tombol" type="button" id="btnCetak">Cetak struk</button><button class="tombol utama" value="ok">Transaksi baru</button></div>', function (f) {
         $('#btnWA', f).onclick = function () { kirimWA(trx); };
-        $('#btnSharePic', f).onclick = function () { bagikanGambar(trx); };
+        $('#btnSaveStruk', f).onclick = function () { simpanGambarStruk(trx); };
         $('#btnCetakA5', f).onclick = function () { cetak(trx, 'a5'); };
         $('#btnCetak', f).onclick = function () { cetak(trx); };
       });
@@ -1672,7 +1685,7 @@
       '</div><div class="dlg-aksi" style="flex-wrap:wrap">' +
       (isAdmin() ? '<button class="tombol bahaya" type="button" id="dtHapus" style="margin-right:auto">Batalkan</button>' : '') +
       ((x.status && x.status !== 'selesai') ? '<button class="tombol" type="button" id="dtStatus">Naikkan status</button>' : '') +
-      '<button class="tombol" type="button" id="dtWA">Kirim WA</button><button class="tombol" type="button" id="dtSharePic">Share Pictures</button><button class="tombol" type="button" id="dtUlangi">Ulangi</button><button class="tombol" type="button" id="dtA5">Nota A5</button><button class="tombol utama" type="button" id="dtCetak">Cetak struk</button></div>', function (f) {
+      '<button class="tombol" type="button" id="dtWA">Kirim WA</button><button class="tombol" type="button" id="dtSaveStruk">Save Struk</button><button class="tombol" type="button" id="dtUlangi">Ulangi</button><button class="tombol" type="button" id="dtA5">Nota A5</button><button class="tombol utama" type="button" id="dtCetak">Cetak struk</button></div>', function (f) {
         if ($('#dtHapus', f)) $('#dtHapus', f).onclick = function () {
           dialogKonfirm('Batalkan transaksi', 'Batalkan transaksi ' + x.id + '? Stok produk akan dikembalikan.', 'Ya, batalkan', true, function () {
             hapusDaftarTrx([x.id]); toast('Transaksi dibatalkan');
@@ -1685,7 +1698,7 @@
           x.status = nx; simpan(); tutupDialog(); renderRiwayat(); toast('Status: ' + nx);
         };
         $('#dtWA', f).onclick = function () { kirimWA(x); };
-        $('#dtSharePic', f).onclick = function () { bagikanGambar(x); };
+        $('#dtSaveStruk', f).onclick = function () { simpanGambarStruk(x); };
         $('#dtUlangi', f).onclick = function () { tutupDialog(); ulangiTrx(x); };
         $('#dtA5', f).onclick = function () { cetak(x, 'a5'); };
         $('#dtCetak', f).onclick = function () { cetak(x); };
